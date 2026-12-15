@@ -139,6 +139,9 @@ class Evaluator:
             if not y_pred_neg.ndim == 2:
                 raise RuntimeError('y_pred_neg must to 2-dim arrray, {}-dim array given'.format(y_pred_neg.ndim))
 
+            if y_pred_pos.shape[0] != y_pred_neg.shape[0]:
+                raise RuntimeError('Expected one row of negative scores per positive edge')
+
             return y_pred_pos, y_pred_neg, type_info
 
         else:
