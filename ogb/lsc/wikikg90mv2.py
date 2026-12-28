@@ -6,7 +6,6 @@ import os.path as osp
 
 import torch
 import numpy as np
-import pandas as pd
 
 from ogb.utils.url import decide_download, download_url, extract_zip, makedirs
 
@@ -174,6 +173,16 @@ class WikiKG90Mv2Dataset(object):
         return f'{self.__class__.__name__}()'
 
 
+def _has_duplicate_tails(predictions):
+    # Sort a copy along each row so the ranking is unchanged. Negative IDs
+    # are padding and may repeat, but zero is a valid entity ID.
+    if isinstance(predictions, torch.Tensor):
+        ordered = torch.sort(predictions, dim=1)[0]
+    else:
+        ordered = np.sort(predictions, axis=1)
+    return ((ordered[:, :-1] >= 0) & (ordered[:, :-1] == ordered[:, 1:])).any()
+
+
 class WikiKG90Mv2Evaluator:
     def eval(self, input_dict):
         '''
@@ -198,14 +207,7 @@ class WikiKG90Mv2Evaluator:
 
         assert t_pred_top10.shape[1] == 10 and len(t_pred_top10) == len(t)
 
-        # verifying that there is no duplicated prediction for each triplet
-        duplicated = False
-        for i in range(len(t_pred_top10)):
-            if len(torch.unique(t_pred_top10[i][t_pred_top10[i] >= 0])) != len(t_pred_top10[i][t_pred_top10[i] >= 0]):
-                duplicated = True
-                break
-
-        if duplicated:
+        if _has_duplicate_tails(t_pred_top10):
             print('Found duplicated tail prediction for some triplets! MRR is automatically set to 0.')
             mrr = 0
         else:
@@ -235,15 +237,14 @@ class WikiKG90Mv2Evaluator:
 
         t_pred_top10 = input_dict['h,r->t']['t_pred_top10']
         
-        for i in range(len(t_pred_top10)):
-            assert len(pd.unique(t_pred_top10[i][t_pred_top10[i] >= 0])) == len(t_pred_top10[i][t_pred_top10[i] >= 0]), 'Found duplicated tail prediction for some triplets!'
-
         if mode == 'test-dev':
             assert t_pred_top10.shape == (15000, 10)
             filename = osp.join(dir_path, 't_pred_wikikg90m-v2_test-dev')
         elif mode == 'test-challenge':
             assert t_pred_top10.shape == (10000, 10)
             filename = osp.join(dir_path, 't_pred_wikikg90m-v2_test-challenge')
+
+        assert not _has_duplicate_tails(t_pred_top10), 'Found duplicated tail prediction for some triplets!'
 
         makedirs(dir_path)
 
